@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e18">
+  <title>FASTag Operations | NHAI Toll Control</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.1.1/bundles/stomp.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="FASTag Operations home">
+        <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24 12.5 8h7L27 24M9 17h14M7 22h18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span><strong>FASTag<span class="brand-light"> OPS</span></strong><small>PLAZA CONTROL SYSTEM</small></span>
+      </a>
+      <div class="plaza-title"><span class="eyebrow">NATIONAL HIGHWAYS AUTHORITY OF INDIA</span><strong>Yamuna Expressway <span class="muted">/</span> Toll Plaza 04</strong></div>
+      <div class="header-right">
+        <div class="status-pill"><span class="pulse-dot"></span><span id="sim-status">SIMULATION LIVE</span></div>
+        <div class="api-status"><span class="status-dot" id="api-dot"></span><span><b id="api-label">CONNECTING</b><small>SPRING BOOT API</small></span></div>
+        <div class="clock"><strong id="clock">--:--:--</strong><small>IST · <span id="clock-date">---</span></small></div>
+      </div>
+    </header>
+
+    <main>
+      <section class="controlbar" aria-label="Simulation controls">
+        <div class="control-left">
+          <button class="btn btn-primary" id="run-toggle"><span class="button-icon" id="run-icon">Ⅱ</span><span id="run-label">Pause simulation</span></button>
+          <div class="speed-control" role="group" aria-label="Simulation speed">
+            <span class="control-label">SPEED</span>
+            <button class="speed-button active" data-speed="1">1×</button><button class="speed-button" data-speed="2">2×</button><button class="speed-button" data-speed="5">5×</button>
+          </div>
+          <span class="divider"></span>
+          <button class="btn btn-subtle" id="spawn-button"><span class="plus">＋</span> Spawn vehicle</button>
+          <button class="btn btn-subtle" id="bulk-button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14M6 3v4m8-4v4m-8 6v4m8-4v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg> Bulk traffic test</button>
+        </div>
+        <div class="control-right">
+          <label class="offline-toggle" for="offline-switch"><span class="offline-indicator"></span><span><b>DEMO MODE</b><small>Browser fallback</small></span><input id="offline-switch" type="checkbox"><span class="switch"></span></label>
+          <span class="latency"><span class="latency-dot"></span><span id="latency-value">-- ms</span></span>
+        </div>
+      </section>
+
+      <section class="scenario-strip">
+        <div class="scenario-title"><span class="spark">✳</span> SCENARIO INJECTOR</div>
+        <button class="scenario-chip" data-scenario="rush_hour"><span class="scenario-symbol amber">↗</span> Rush hour <span class="chip-meta">20 vehicles</span></button>
+        <button class="scenario-chip" data-scenario="blacklisted_truck"><span class="scenario-symbol red">⊘</span> Blacklisted truck</button>
+        <button class="scenario-chip" data-scenario="network_timeout"><span class="scenario-symbol violet">⌁</span> Bank timeout</button>
+        <button class="scenario-chip" data-scenario="vip_convoy"><span class="scenario-symbol cyan">▤</span> VIP convoy</button>
+        <span class="scenario-note" id="scenario-note">Select a scenario to inject it into the live lanes</span>
+      </section>
+
+      <div class="dashboard-grid">
+        <section class="panel plaza-panel">
+          <div class="panel-heading">
+            <div><div class="section-kicker"><span class="live-beam"></span> LIVE PLAZA</div><h1>Toll lanes</h1></div>
+            <div class="plaza-legend"><span><i class="legend-line"></i> FASTag lane</span><span><i class="legend-bar"></i> Barrier</span></div>
+          </div>
+          <div class="road-scene">
+            <div class="scene-sky"><span class="scene-label">NORTHBOUND · DELHI → AGRA</span><span class="scene-weather"><span class="weather-dot"></span> NORMAL FLOW</span></div>
+            <div class="toll-building"><div class="building-logo">FAST<span>ag</span></div><div class="building-lights"><i></i><i></i><i></i></div><div class="building-name">ELECTRONIC TOLL COLLECTION</div></div>
+            <div class="road-lines"><span></span><span></span><span></span><span></span></div>
+            <div id="lane-list" class="lane-list" aria-live="polite"></div>
+            <div class="scene-road-label"><span>← TO AGRA</span><span>NH 19 · KM 36.4</span></div>
+          </div>
+          <div class="lane-summary"><span><i class="summary-pulse"></i> <b id="active-lane-count">0</b> ACTIVE LANES</span><span id="queue-count">QUEUE <b>0</b></span><span>PLAZA ID <b>YEX-04</b></span></div>
+        </section>
+
+        <section class="panel feed-panel">
+          <div class="panel-heading feed-heading">
+            <div><div class="section-kicker"><span class="live-beam"></span> LIVE TRANSACTIONS</div><h2>Passage feed</h2></div>
+            <span class="feed-count"><span id="feed-count">0</span> EVENTS</span>
+          </div>
+          <div class="feed-table-head"><span>VEHICLE / TAG</span><span>CLASS</span><span>DEBIT</span><span>STATUS</span></div>
+          <div id="transaction-feed" class="transaction-feed" aria-live="polite">
+            <div class="empty-feed"><span class="empty-icon">⌁</span><strong>Awaiting first passage</strong><span>Transactions will appear here in real time</span></div>
+          </div>
+          <div class="feed-footer"><span><i class="feed-live-dot"></i> STREAMING LIVE</span><span>Showing latest <b>100</b></span></div>
+        </section>
+
+        <aside class="right-column">
+          <section class="panel analytics-panel">
+            <div class="panel-heading compact-heading"><div><div class="section-kicker">PLAZA PERFORMANCE</div><h2>Live analytics</h2></div><span class="period-tag">TODAY <span>⌄</span></span></div>
+            <div class="metric-grid">
+              <article class="metric-card collected"><span class="metric-label">TOLL COLLECTED</span><strong id="total-collected">₹0</strong><span class="metric-caption"><i class="trend-arrow">↗</i> LIVE REVENUE</span><span class="metric-icon">₹</span></article>
+              <article class="metric-card processed"><span class="metric-label">VEHICLES PROCESSED</span><strong id="vehicles-processed">0</strong><span class="metric-caption">ALL LANES · TODAY</span><span class="metric-icon">↗</span></article>
+              <article class="metric-card avg-time"><span class="metric-label">AVG. TRANSACTION</span><strong><span id="avg-time">0.00</span><small> s</small></strong><span class="metric-caption">BANK HANDSHAKE</span><span class="metric-icon">◷</span></article>
+              <article class="metric-card flagged"><span class="metric-label">FLAGGED / BLOCKED</span><strong id="flagged-count">0</strong><span class="metric-caption">REQUIRES ATTENTION</span><span class="metric-icon">⌁</span></article>
+            </div>
+            <div class="chart-heading"><div><strong>Throughput</strong><span>Recent toll collection</span></div><span class="chart-unit">₹ / MIN</span></div>
+            <div class="chart-wrap"><canvas id="throughput-chart" aria-label="Recent toll collection chart"></canvas></div>
+          </section>
+
+          <section class="panel wallet-panel">
+            <div class="panel-heading compact-heading"><div><div class="section-kicker">MOCK BANKING SIMULATOR</div><h2>FASTag wallet</h2></div><span class="wallet-icon">▣</span></div>
+            <label class="field-label" for="wallet-vehicle">SELECT VEHICLE / RFID TAG</label>
+            <select id="wallet-vehicle"><option value="">Loading vehicle registry…</option></select>
+            <div class="wallet-balance"><span>Current balance</span><strong id="wallet-balance">₹—</strong><span class="tag-state" id="wallet-status">—</span></div>
+            <div class="recharge-row"><button data-recharge="200">+ ₹200</button><button data-recharge="500">+ ₹500</button><button data-recharge="1000">+ ₹1,000</button></div>
+            <div class="wallet-note"><span>↗</span> Recharge is simulated — no real payment processed</div>
+          </section>
+
+          <section class="panel system-panel">
+            <div class="panel-heading compact-heading"><div><div class="section-kicker">RUNTIME TELEMETRY</div><h2>System monitor</h2></div><span class="monitor-live"><i></i> LIVE</span></div>
+            <div class="system-row"><span><i class="monitor-icon heap-icon">▥</i> JVM heap</span><strong id="heap-value">— <small>MB</small></strong></div>
+            <div class="meter"><span id="heap-meter"></span></div>
+            <div class="system-row thread-row"><span><i class="monitor-icon thread-icon">⌘</i> Active threads</span><strong id="thread-value">—</strong></div>
+            <div class="system-footer"><span>SPRING BOOT 3.4</span><span>JAVA <b>17+</b></span><span>H2 DATABASE <i class="db-online"></i></span></div>
+          </section>
+        </aside>
+      </div>
+      <footer class="page-footer"><span>FASTag Operations Control <b>·</b> DEMONSTRATION SIMULATOR</span><span>Simulation data only · Not connected to live NHAI or NPCI payment systems</span></footer>
+    </main>
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
