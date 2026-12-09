@@ -6,7 +6,8 @@
   const state = {
     lanes: [], transactions: [], running: true, speed: 1, offline: false,
     socketConnected: false, manualOffline: false, initialized: false, processed: 0, collected: 0, queueCount: 0,
-    flagged: 0, averageMillis: 0, queue: [], chart: null, timer: null, tick: 0
+    flagged: 0, averageMillis: 0, queue: [], chart: null, chartGradient: null, timer: null, tick: 0,
+    soundEnabled: true, audioContext: null, laneAlerts: new Map()
   };
   const laneNames = ["FASTag VIP", "FASTag Commercial", "FASTag Auto / Car", "Heavy / Exception"];
   const phaseLabels = {
@@ -51,13 +52,25 @@
     return api(path, { method: "POST", ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   }
 
+  function vehicleSvg(vehicleClass) {
+    const silhouettes = {
+      VC04: `<path class="vehicle-shell" d="M22 7Q32 2 42 7L48 21 51 77 46 99Q32 106 18 99L13 77 16 21Z"/><path class="vehicle-glass" d="m19 26 3-10q10-6 20 0l3 10-3 15H22Zm3 22h20l2 15H20Z"/><path class="vehicle-detail" d="M22 45h20m-17 4v13m14-13v13"/><path class="vehicle-wheel" d="M12 30h5v15h-5zm35 0h5v15h-5zM12 69h5v15h-5zm35 0h5v15h-5z"/>`,
+      VC05: `<path class="vehicle-shell" d="M19 5h26q5 0 5 6v61H14V11q0-6 5-6Z"/><path class="vehicle-detail" d="M18 18h28v43H18z"/><path class="vehicle-cargo" d="M17 21h30v38H17z"/><path class="vehicle-shell" d="M15 72h34l3 17-5 12H17l-5-12Z"/><path class="vehicle-glass" d="M20 77h24l3 11H17Z"/><path class="vehicle-detail" d="M17 94h30"/>`,
+      VC10: `<path class="vehicle-shell" d="M17 4h30q5 0 5 6v66H12V10q0-6 5-6Z"/><path class="vehicle-cargo" d="M17 12h30v56H17z"/><path class="vehicle-detail" d="M20 17h24v46H20zM23 23h18m-18 7h18m-18 7h18m-18 7h18m-18 7h18"/><path class="vehicle-shell" d="M13 77h38l2 15-6 14H17l-6-14Z"/><path class="vehicle-glass" d="M18 82h28l3 10H15Z"/><path class="vehicle-wheel" d="M8 28h5v14H8zm43 0h5v14h-5zM8 63h5v14H8zm43 0h5v14h-5zM8 89h5v13H8zm43 0h5v13h-5z"/>`,
+      VC20: `<path class="vehicle-shell" d="M17 4h30q5 0 5 6v73H12V10q0-6 5-6Z"/><path class="vehicle-cargo" d="M17 11h30v60H17z"/><path class="vehicle-detail" d="M20 17h24v47H20zM23 23h18m-18 8h18m-18 8h18m-18 8h18m-18 8h18"/><path class="vehicle-shell" d="M13 82h38l2 12-6 13H17l-6-13Z"/><path class="vehicle-glass" d="M18 86h28l3 9H15Z"/><path class="vehicle-wheel" d="M8 24h5v14H8zm43 0h5v14h-5zM8 53h5v14H8zm43 0h5v14h-5zM8 84h5v14H8zm43 0h5v14h-5z"/>`,
+      EMERGENCY: `<path class="ambulance-shell" d="M19 5h26q5 0 5 6v72H14V11q0-6 5-6Z"/><path class="ambulance-marking" d="M18 13h28v10H18zm0 53h28v8H18z"/><path class="vehicle-glass" d="M20 79h24l3 12H17Z"/><path class="ambulance-cross" d="M29 33h6v7h7v6h-7v7h-6v-7h-7v-6h7z"/><path class="vehicle-wheel" d="M10 28h5v14h-5zm39 0h5v14h-5zM10 60h5v14h-5zm39 0h5v14h-5z"/><path class="ambulance-lightbar" d="M21 7h11v5H21z"/><path class="ambulance-lightbar-blue" d="M33 7h11v5H33z"/>`
+    };
+    const type = silhouettes[vehicleClass] ? vehicleClass : "VC04";
+    return `<svg class="vehicle-svg vehicle-${type.toLowerCase()}" viewBox="0 0 64 112" role="img" aria-label="${type} vehicle"><ellipse class="vehicle-shadow" cx="32" cy="58" rx="25" ry="49"/>${silhouettes[type]}<path class="vehicle-headlight" d="M18 8h5v3h-5zm23 0h5v3h-5z"/></svg>`;
+  }
+
   function laneTemplate(lane, index) {
     const item = document.createElement("div");
     item.className = "lane";
     item.dataset.lane = String(index + 1);
     item.innerHTML = `<span class="lane-number">${index + 1}</span><span class="lane-light"></span>
       <span class="lane-scan"></span><span class="lane-gate"></span>
-      <span class="lane-car"><i class="car-body"></i><i class="car-window"></i><i class="car-light"></i></span>
+      <span class="lane-car"></span>
       <button class="lane-override" type="button" aria-label="Manually open lane ${index + 1}">OVERRIDE</button>
       <div class="lane-info"><div class="lane-title">${lane.name || laneNames[index]}</div>
       <div class="lane-phase">READY</div><div class="lane-tag"></div></div>`;
@@ -80,7 +93,23 @@
       const open = Boolean(lane.gateOpen);
       const hasVehicle = Boolean(lane.rfidTag);
       if (phase !== "IDLE" && phase !== "EXITED") active++;
-      el.className = `lane${hasVehicle ? " has-vehicle" : ""}${phase === "RFID_SCANNING" ? " scanning" : ""}${phase === "BANK_HANDSHAKE" ? " handshake" : ""}${open ? " gate-open" : ""}${phase === "ALARM_LOCKED" ? " phase-danger" : ""}${open ? " phase-open" : ""}${hasVehicle && phase !== "IDLE" ? " vehicle-moving" : ""}${["VC10", "VC20"].includes(lane.vehicleClass) ? " heavy" : ""}${lane.vehicleClass === "EMERGENCY" ? " emergency" : ""}`;
+      el.className = `lane${hasVehicle ? " has-vehicle" : ""}${phase === "RFID_SCANNING" ? " scanning" : ""}${phase === "BANK_HANDSHAKE" ? " handshake" : ""}${open ? " gate-open" : ""}${phase === "ALARM_LOCKED" ? " phase-danger" : ""}${status === "BLACKLISTED" ? " risk-red" : status === "LOW_BALANCE" ? " risk-amber" : ""}${open ? " phase-open" : ""}${hasVehicle && phase !== "IDLE" ? " vehicle-moving" : ""}${["VC10", "VC20"].includes(lane.vehicleClass) ? " heavy" : ""}${lane.vehicleClass === "EMERGENCY" ? " emergency" : ""}`;
+      const signature = lane.rfidTag && (status === "BLACKLISTED" || status === "LOW_BALANCE" || phase === "ALARM_LOCKED")
+        ? `${lane.rfidTag}:${status || phase}`
+        : "";
+      if (signature && state.laneAlerts.get(lane.laneId) !== signature) {
+        const reason = status === "BLACKLISTED" ? "BLACKLISTED TAG" : status === "LOW_BALANCE" ? "LOW BALANCE" : "LANE ALARM";
+        toast(`${reason} · Lane ${lane.laneId} · ${lane.licensePlate || lane.rfidTag}`, true);
+        state.laneAlerts.set(lane.laneId, signature);
+      } else if (!signature) {
+        state.laneAlerts.delete(lane.laneId);
+      }
+      const car = el.querySelector(".lane-car");
+      const vehicleType = lane.vehicleClass || "VC04";
+      if (car.dataset.vehicleClass !== vehicleType) {
+        car.innerHTML = vehicleSvg(vehicleType);
+        car.dataset.vehicleClass = vehicleType;
+      }
       const light = el.querySelector(".lane-light");
       light.className = `lane-light${dangerous ? " danger" : ["RFID_SCANNING", "BANK_HANDSHAKE"].includes(phase) ? " warning" : ""}`;
       el.querySelector(".lane-phase").textContent = lane.message || phaseLabels[phase] || phase;
@@ -89,6 +118,7 @@
       override.textContent = lane.manualOverride ? (open ? "OPEN" : "LOCKED") : "OVERRIDE";
       override.setAttribute("aria-label", `${open ? "Close" : "Open"} lane ${index + 1}`);
     });
+    $(".road-scene").classList.toggle("simulation-active", state.running);
     $("#active-lane-count").textContent = active;
     $("#queue-count").innerHTML = `QUEUE <b>${state.offline ? state.queue.length : state.queueCount}</b>`;
   }
@@ -112,6 +142,8 @@
       <div><span class="status-badge status-${escapeHtml(status)}">${escapeHtml(statusLabel)}</span></div>`;
     if (prepend) feedEl.prepend(row);
     else feedEl.append(row);
+    pushChart(amount, status);
+    if (prepend) playChime(status);
     while (feedEl.querySelectorAll(".transaction-row").length > 100) feedEl.lastElementChild.remove();
     state.transactions.unshift(transaction);
     if (state.transactions.length > 100) state.transactions.pop();
@@ -139,31 +171,93 @@
     $("#run-label").textContent = state.running ? "Pause simulation" : "Start simulation";
     $("#run-icon").textContent = state.running ? "Ⅱ" : "▶";
     $("#sim-status").textContent = state.running ? "SIMULATION LIVE" : "SIMULATION PAUSED";
+    $(".road-scene").classList.toggle("simulation-active", state.running);
     document.querySelectorAll(".speed-button").forEach((button) => {
       button.classList.toggle("active", Number(button.dataset.speed) === state.speed);
     });
-    if (Number.isFinite(Number(data.tollCollected))) pushChart(Number(data.tollCollected));
   }
 
   function initChart() {
     if (!window.Chart) return;
     const context = $("#throughput-chart").getContext("2d");
-    const gradient = context.createLinearGradient(0, 0, 0, 100);
-    gradient.addColorStop(0, "rgba(58, 210, 165, .25)");
-    gradient.addColorStop(1, "rgba(58, 210, 165, 0)");
+    state.chartGradient = context.createLinearGradient(0, 0, 0, 100);
+    state.chartGradient.addColorStop(0, "rgba(58, 210, 165, .34)");
+    state.chartGradient.addColorStop(1, "rgba(58, 210, 165, 0)");
     state.chart = new Chart(context, {
       type: "line",
-      data: { labels: Array(18).fill(""), datasets: [{ data: Array(18).fill(0), borderColor: "#4ed1a4", backgroundColor: gradient, fill: true, tension: .38, borderWidth: 1.7, pointRadius: 0 }] },
+      data: { labels: Array(18).fill(""), datasets: [{ data: Array(18).fill(0), borderColor: "#4ee2a5", backgroundColor: state.chartGradient, fill: true, tension: .4, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 }] },
       options: { responsive: true, maintainAspectRatio: false, animation: { duration: 250 }, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false, beginAtZero: true } } }
     });
   }
 
-  function pushChart(value) {
+  function pushChart(value, status = "SUCCESS") {
     if (!state.chart) return;
     const data = state.chart.data.datasets[0].data;
-    data.push(value);
+    const sample = Math.max(0, Number(value) || 0);
+    data.push(sample);
     data.shift();
+    const rejected = ["rejected", "low_balance", "network_timeout"].includes(status);
+    const context = $("#throughput-chart").getContext("2d");
+    const gradient = context.createLinearGradient(0, 0, 0, 100);
+    gradient.addColorStop(0, rejected ? "rgba(248, 91, 105, .38)" : "rgba(49, 225, 160, .38)");
+    gradient.addColorStop(.58, rejected ? "rgba(248, 91, 105, .12)" : "rgba(49, 225, 160, .12)");
+    gradient.addColorStop(1, "rgba(49, 225, 160, 0)");
+    state.chartGradient = gradient;
+    state.chart.data.datasets[0].backgroundColor = gradient;
+    state.chart.data.datasets[0].borderColor = rejected ? "#ff7784" : "#4ee2a5";
     state.chart.update("none");
+  }
+
+  function playChime(status) {
+    if (!state.soundEnabled) return;
+    const outcome = String(status).toUpperCase();
+    if (outcome !== "SUCCESS" && !["REJECTED", "LOW_BALANCE", "NETWORK_TIMEOUT"].includes(outcome)) return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!state.audioContext) state.audioContext = new AudioContextClass();
+    const audio = state.audioContext;
+    const play = () => {
+      if (audio.state !== "running") return;
+      const now = audio.currentTime;
+      const alert = outcome !== "SUCCESS";
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = alert ? "triangle" : "sine";
+      oscillator.frequency.setValueAtTime(alert ? 145 : 740, now);
+      if (!alert) oscillator.frequency.exponentialRampToValueAtTime(1040, now + .11);
+      gain.gain.setValueAtTime(.0001, now);
+      gain.gain.exponentialRampToValueAtTime(alert ? .055 : .035, now + .025);
+      gain.gain.exponentialRampToValueAtTime(.0001, now + (alert ? .34 : .2));
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+      oscillator.start(now);
+      oscillator.stop(now + (alert ? .36 : .22));
+      if (alert) {
+        const second = audio.createOscillator();
+        const secondGain = audio.createGain();
+        second.type = "triangle";
+        second.frequency.value = 115;
+        secondGain.gain.setValueAtTime(.0001, now + .16);
+        secondGain.gain.exponentialRampToValueAtTime(.045, now + .19);
+        secondGain.gain.exponentialRampToValueAtTime(.0001, now + .43);
+        second.connect(secondGain);
+        secondGain.connect(audio.destination);
+        second.start(now + .16);
+        second.stop(now + .45);
+      }
+    };
+    if (audio.state === "suspended") audio.resume().then(play).catch((error) => console.warn("Audio resume was blocked", error));
+    else play();
+  }
+
+  function unlockAudio() {
+    if (!state.soundEnabled) return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!state.audioContext) state.audioContext = new AudioContextClass();
+    if (state.audioContext.state === "suspended") {
+      state.audioContext.resume().catch((error) => console.warn("Audio resume was blocked", error));
+    }
   }
 
   async function loadInitial() {
@@ -358,7 +452,6 @@
     state.collected += amount;
     if (["REJECTED", "LOW_BALANCE", "NETWORK_TIMEOUT"].includes(status)) state.flagged++;
     state.averageMillis = state.averageMillis ? (state.averageMillis * (state.processed - 1) + transaction.processingMillis) / state.processed : transaction.processingMillis;
-    pushChart(state.collected);
     refreshWallet();
   }
 
@@ -456,6 +549,17 @@
   }
 
   $("#run-toggle").addEventListener("click", startPause);
+  $("#sound-toggle").addEventListener("click", () => {
+    state.soundEnabled = !state.soundEnabled;
+    const button = $("#sound-toggle");
+    button.setAttribute("aria-pressed", String(state.soundEnabled));
+    button.setAttribute("aria-label", `Turn sound ${state.soundEnabled ? "off" : "on"}`);
+    button.classList.toggle("sound-muted", !state.soundEnabled);
+    $("#sound-label").textContent = `Sound: ${state.soundEnabled ? "ON" : "OFF"}`;
+    if (state.soundEnabled) unlockAudio();
+    toast(`Chimes ${state.soundEnabled ? "enabled" : "muted"}`);
+  });
+  document.addEventListener("pointerdown", unlockAudio, { once: true });
   document.querySelectorAll(".speed-button").forEach((button) => button.addEventListener("click", () => setSpeed(Number(button.dataset.speed))));
   $("#spawn-button").addEventListener("click", () => spawnVehicle());
   $("#bulk-button").addEventListener("click", () => runScenario("rush_hour"));

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090e18">
-  <title>FASTag Operations | NHAI Toll Control</title>
+  <meta name="theme-color" content="#09090b">
+  <title>FASTag Toll Simulator | Obsidian Command Center</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.1.1/bundles/stomp.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
@@ -15,7 +15,7 @@
     <header class="topbar">
       <a class="brand" href="/" aria-label="FASTag Operations home">
         <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 24 12.5 8h7L27 24M9 17h14M7 22h18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <span><strong>FASTag<span class="brand-light"> OPS</span></strong><small>PLAZA CONTROL SYSTEM</small></span>
+        <span><strong>FASTTAG TOLL SIMULATOR <span class="brand-light">· OBSIDIAN COMMAND CENTER</span></strong><small>NHAI AUTOMATED TOLL DEDUCTION · RFID GATEWAY</small></span>
       </a>
       <div class="plaza-title"><span class="eyebrow">NATIONAL HIGHWAYS AUTHORITY OF INDIA</span><strong>Yamuna Expressway <span class="muted">/</span> Toll Plaza 04</strong></div>
       <div class="header-right">
@@ -36,6 +36,10 @@
           <span class="divider"></span>
           <button class="btn btn-subtle" id="spawn-button"><span class="plus">＋</span> Spawn vehicle</button>
           <button class="btn btn-subtle" id="bulk-button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14M6 3v4m8-4v4m-8 6v4m8-4v4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg> Bulk traffic test</button>
+          <button class="btn btn-sound" id="sound-toggle" type="button" aria-pressed="true" aria-label="Turn sound off">
+            <svg class="icon sound-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8v4h3l4 3V5L6 8H3Zm10-1a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="sound-label">Sound: ON</span>
+          </button>
         </div>
         <div class="control-right">
           <label class="offline-toggle" for="offline-switch"><span class="offline-indicator"></span><span><b>DEMO MODE</b><small>Browser fallback</small></span><input id="offline-switch" type="checkbox"><span class="switch"></span></label>
